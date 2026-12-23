@@ -3,6 +3,7 @@ package-as: BiSLedger
 ignore:
   - tests
   - tools
+  - Screenshots
   - Media/Logo.png
   - Media/Leather.png
   - Media/Leather.tga

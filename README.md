@@ -4,6 +4,12 @@
 
 An in-game gear collection tracker for World of Warcraft: Forever (interface 16001).
 
+## Screenshots
+
+![BiS Ledger gear overview showing a character-specific gear set, slot progress, ranked waist items and currency costs](Screenshots/gear-overview.png)
+
+Track your own ranked gear priorities, ownership progress and remaining currency costs.
+
 ## Open and use
 
 Download the install ZIP from [Releases](https://github.com/TLindenIII/robns-bis-ledger/releases), extract the `BiSLedger` addon folder into `_forever_/Interface/AddOns`, then use `/bisledger`, `/bis`, or the Robn's BiS Ledger minimap/addon-compartment icon in game. It also registers with LibDataBroker/LibDBIcon if they are loaded, so supported button trays can collect it.
