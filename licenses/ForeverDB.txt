@@ -1,0 +1,55 @@
+ForeverDB (ForeverDB.net), the ForeverDB addon for World of Warcraft: Forever
+Data from ForeverDB.net (https://foreverdb.net)
+
+EverlookDB uses data from the ForeverDB addon's own files (Data/*.lua of the CurseForge release, project 1725334),
+not the foreverdb.net website or API. It takes only the rows ForeverDB labels as seen in WoW Forever by its players
+or as read from the WoW Forever client: dungeon and raid drops with their measured chances, rares' spots and loot,
+vendors' spots, stock and Merchant's Favor costs, quest givers, turn-ins and objective spots, herb, ore and beast
+spots. It leaves out the rows ForeverDB labels as Classic data (CMaNGOS classic-db), clues, its guides, texts, routes
+and scores. EverlookDB changed the data: it rounds positions, keeps at most a few spots per creature and combines the
+facts with its other sources; on the site each such fact is labelled "ForeverDB.net (GPL-3.0)", and every page that
+shows one carries the line "Data from ForeverDB.net (https://foreverdb.net)" with the link.
+
+Each data file read carries this line, kept here as its licence asks:
+-- Data: ForeverDB.net (https://foreverdb.net), build 1.60.1.71037. Reuse requires this credit: see NOTICE.txt (GPL-3.0 section 7(b)).
+
+The addon's LICENSE.txt (GPL-3.0 with an additional term under section 7(b)):
+-----------------------------------------------------------------------
+ForeverDB - the ForeverDB.net addon for World of Warcraft: Forever
+Copyright (C) 2026 ForeverDB.net (https://foreverdb.net)
+
+This addon is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, version 3 (GPL-3.0), with the additional term below (permitted by
+section 7(b) of the GPL). The full text of the GPL is in COPYING.txt.
+
+This addon is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+Additional term (GPL-3.0 section 7(b)): attribution
+----------------------------------------------------
+This term applies to ForeverDB.net's own material in this addon: its code, and
+the data ForeverDB.net built and ForeverDB players recorded in WoW Forever (see
+NOTICE.txt for which data that is). If you copy, modify or convey this addon, any
+of its files, or data taken from them, in any form (another addon, a website, an
+app, a bot, a spreadsheet), you must:
+
+  1. keep the line that starts "-- Data: ForeverDB.net (https://foreverdb.net)"
+     and the other copyright and licence notices in every file you take, and
+  2. show this attribution, with the link, in the Appropriate Legal Notices of
+     the work that contains it (its credits, its about text, or wherever it
+     lists its licences and sources):
+
+         Data from ForeverDB.net (https://foreverdb.net)
+
+Data from the foreverdb.net website and the ForeverDB API (https://foreverdb.net/api/v1)
+is not covered by this file: the API's terms (https://foreverdb.net/developers)
+require a visible credit to ForeverDB.net with a link to https://foreverdb.net
+wherever the data is shown.
+
+Parts of this addon come from others, under their own licences: see NOTICE.txt.
+World of Warcraft is a trademark of Blizzard Entertainment, Inc. ForeverDB is not
+affiliated with or endorsed by Blizzard Entertainment.
+
+The full text of the GNU General Public License v3.0: https://www.gnu.org/licenses/gpl-3.0.html

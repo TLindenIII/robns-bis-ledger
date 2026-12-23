@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: Robn's BiS Ledger
+## Notes: Ranked gear lists and collection progress for each character.
+## Version: 2.10.3
+## Author: Robn
+## X-License: MIT (original code)
+## IconTexture: Interface\AddOns\BiSLedger\Media\Logo
+## OptionalDeps: Syndicator, Baganator, LibDataBroker-1.1, LibDBIcon-1.0
+## SavedVariables: BiSLedgerDB
+
+Core.lua
+ItemCatalog.lua
+Inventory.lua
+CurrencyData.lua
+Currencies.lua
+EncounterData.lua
+PvPData.lua
+Bosses.lua
+PvP.lua
+IconCandidates.lua
+Search.lua
+UI.lua
+Icons.lua
+Launcher.lua

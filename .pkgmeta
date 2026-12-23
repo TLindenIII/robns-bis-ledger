@@ -1,0 +1,17 @@
+package-as: BiSLedger
+
+ignore:
+  - tests
+  - tools
+  - Media/Logo.png
+  - Media/Leather.png
+  - Media/Leather.tga
+  - Media/Parchment.png
+  - Media/Parchment.tga
+  - HANDOFF.md
+  - README.md
+  - CHANGELOG.md
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

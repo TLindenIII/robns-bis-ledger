@@ -1,0 +1,12 @@
+.build/
+.release/
+*.zip
+*.env
+*.tmp
+__pycache__/
+*.pyc
+SavedVariables/
+HANDOFF.md
+tools/client-icon-catalog.csv
+Media/Leather.*
+Media/Parchment.*
