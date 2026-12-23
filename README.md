@@ -14,15 +14,15 @@ Track your own ranked gear priorities, including tied alternatives, equipped gea
 
 ### Boss Loot
 
-![BiS Ledger showing missing upgrades in Hyjal Summit grouped by encounter](Screenshots/boss-loot.png)
+![Standalone Boss Loot panel showing Hyjal Summit upgrades across all gear sets](Screenshots/standalone-boss-loot.png)
 
-See which encounters drop the upgrades from your selected gear set.
+See which encounters drop missing upgrades for one or all gear sets.
 
 ### PvP Rewards
 
-![BiS Ledger Resto PvP gear set with Honor rank progression and reward requirements](Screenshots/pvp-rewards.png)
+![Standalone PvP Rewards panel showing Honor rank progress and rewards across all gear sets](Screenshots/standalone-pvp-rewards.png)
 
-Follow your Honor rank progress and the rewards required to complete your PvP gear set.
+Follow your Honor rank progress and reward requirements for one or all gear sets.
 
 ## Open and use
 
