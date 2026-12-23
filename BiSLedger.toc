@@ -4,6 +4,7 @@
 ## Version: 2.10.3
 ## Author: Robn
 ## X-License: MIT (original code)
+## X-Curse-Project-ID: 1896589
 ## IconTexture: Interface\AddOns\BiSLedger\Media\Logo
 ## OptionalDeps: Syndicator, Baganator, LibDataBroker-1.1, LibDBIcon-1.0
 ## SavedVariables: BiSLedgerDB
