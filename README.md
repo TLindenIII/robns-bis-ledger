@@ -6,9 +6,23 @@ An in-game gear collection tracker for World of Warcraft: Forever (interface 160
 
 ## Screenshots
 
-![BiS Ledger gear overview showing a character-specific gear set, slot progress, ranked waist items and currency costs](Screenshots/gear-overview.png)
+### Gear planning
 
-Track your own ranked gear priorities, ownership progress and remaining currency costs.
+![BiS Ledger Resto gear set with chest armor ranks, tied alternatives, equipped gear, overall progress and currency costs](Screenshots/resto-gear-overview.png)
+
+Track your own ranked gear priorities, including tied alternatives, equipped gear and remaining currency costs.
+
+### Boss Loot
+
+![BiS Ledger showing missing upgrades in Hyjal Summit grouped by encounter](Screenshots/boss-loot.png)
+
+See which encounters drop the upgrades from your selected gear set.
+
+### PvP Rewards
+
+![BiS Ledger Resto PvP gear set with Honor rank progression and reward requirements](Screenshots/pvp-rewards.png)
+
+Follow your Honor rank progress and the rewards required to complete your PvP gear set.
 
 ## Open and use
 
