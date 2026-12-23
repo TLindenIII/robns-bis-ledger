@@ -14,15 +14,15 @@ Track your own ranked gear priorities, including tied alternatives, equipped gea
 
 ### Boss Loot
 
-![Standalone Boss Loot panel showing Hyjal Summit upgrades across all gear sets](Screenshots/standalone-boss-loot.png)
+![Standalone Boss Loot panel showing Hyjal Summit upgrades across all gear sets](Screenshots/standalone-boss-loot.png) ![Standalone Boss Loot panel showing Blackrock Depths upgrades across all gear sets](Screenshots/standalone-blackrock-depths.png)
 
 See which encounters drop missing upgrades for one or all gear sets.
 
 ### PvP Rewards
 
-![Standalone PvP Rewards panel showing Honor rank progress and rewards across all gear sets](Screenshots/standalone-pvp-rewards.png)
+![Standalone PvP Rewards panel showing Honor rank progress and rewards across all gear sets](Screenshots/standalone-pvp-rewards.png) ![Standalone PvP Rewards panel showing Alterac Valley reputation progress and rewards across all gear sets](Screenshots/standalone-alterac-valley.png)
 
-Follow your Honor rank progress and reward requirements for one or all gear sets.
+Follow Honor rank and battleground reputation progress and reward requirements for one or all gear sets.
 
 ## Open and use
 
