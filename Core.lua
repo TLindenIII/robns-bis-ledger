@@ -307,8 +307,17 @@ function Ledger.itemQuery(entry)
     return "item:" .. table.concat(fields, ":")
 end
 
+function Ledger.itemSource(entry, character)
+    local catalogItem = Ledger.catalog and Ledger.catalog[entry.id]
+    character = character or Ledger.character()
+    local faction = character and character.faction
+    local variants = catalogItem and catalogItem[9]
+    if variants and faction and variants[faction] then return variants[faction] end
+    return catalogItem and catalogItem[8] or Ledger.trim(entry.source) ~= "" and entry.source or nil
+end
+
 local requested = {}
-function Ledger.itemInfo(entry)
+function Ledger.itemInfo(entry, character)
     local query = Ledger.itemQuery(entry)
     local _, _, _, equipType, icon = Ledger.read(C_Item and C_Item.GetItemInfoInstant, query)
     local itemName, link, quality = Ledger.read(C_Item and C_Item.GetItemInfo, query)
@@ -327,7 +336,7 @@ function Ledger.itemInfo(entry)
         equipType = equipType or entry.equipType or catalogItem and catalogItem[2],
         icon = icon or catalogItem and catalogItem[6] ~= 0 and catalogItem[6] or "Interface\\Icons\\INV_Misc_QuestionMark",
         quality = quality or catalogItem and catalogItem[3],
-        source = catalogItem and catalogItem[8] or Ledger.trim(entry.source) ~= "" and entry.source or nil,
+        source = Ledger.itemSource(entry, character),
     }
 end
 

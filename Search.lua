@@ -40,8 +40,8 @@ local function matchScore(name, query, words)
     return 4
 end
 
-local function ownedCandidate(record)
-    local info = Ledger.itemInfo(record)
+local function ownedCandidate(record, character)
+    local info = Ledger.itemInfo(record, character)
     local catalog = Ledger.catalog and Ledger.catalog[record.id]
     return {
         id = record.id, value = Ledger.itemQuery(record), name = info.name, equipType = info.equipType,
@@ -81,7 +81,7 @@ function Ledger.searchItems(slot, query, character)
             local item = Ledger.catalog and Ledger.catalog[record.id]
             local linkedName = record.link and record.link:match("|h%[(.-)%]|h")
             if not item or linkedName and Ledger.normalizeName(linkedName) ~= Ledger.normalizeName(item[1]) then
-                local candidate = ownedCandidate(record)
+                local candidate = ownedCandidate(record, character)
                 if candidate.equipType and definition.types[candidate.equipType] then consider(candidate) end
             end
         end
@@ -91,7 +91,7 @@ function Ledger.searchItems(slot, query, character)
     -- the downloaded index is refreshed. Exact cached names are a final fallback.
     local cached = Ledger.parseItem(originalQuery)
     if cached and not (Ledger.catalog and Ledger.catalog[cached.id]) then
-        local candidate = ownedCandidate(cached)
+        local candidate = ownedCandidate(cached, character)
         if candidate.equipType and definition.types[candidate.equipType] then consider(candidate) end
     end
 
@@ -103,7 +103,17 @@ function Ledger.searchItems(slot, query, character)
         if x.id ~= y.id then return x.id < y.id end
         return tostring(x.value) < tostring(y.value)
     end)
-    for i, match in ipairs(results) do results[i] = match.candidate end
+    for i, match in ipairs(results) do
+        local candidate = match.candidate
+        local source = Ledger.itemSource(candidate, character)
+        if candidate.source ~= source then
+            local copy = {}
+            for key, value in pairs(candidate) do copy[key] = value end
+            copy.source = source
+            candidate = copy
+        end
+        results[i] = candidate
+    end
     return results
 end
 

@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Robn's BiS Ledger
 ## Notes: Ranked gear lists and collection progress for each character.
-## Version: 2.10.3
+## Version: 2.11.0
 ## Author: Robn
 ## X-License: MIT (original code)
 ## X-Curse-Project-ID: 1896589
@@ -15,6 +15,7 @@ Inventory.lua
 CurrencyData.lua
 Currencies.lua
 EncounterData.lua
+DropRates.lua
 PvPData.lua
 Bosses.lua
 PvP.lua

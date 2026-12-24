@@ -1,0 +1,119 @@
+name: Daily verified catalog refresh
+
+on:
+  schedule:
+    - cron: '17 10 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified changes from this run
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bisledger-release
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check for an interrupted publication
+        id: pending
+        if: github.event_name == 'schedule' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(sed -n 's/^## Version: //p' BiSLedger.toc)"
+          tagged=$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null || true)
+          if [[ "$tagged" != "$(git rev-parse HEAD)" ]]; then exit 0; fi
+          if release=$(gh release view "$tag" --json assets,isDraft 2>"$RUNNER_TEMP/release-view-error"); then
+            if jq -e '.isDraft' <<<"$release" >/dev/null; then
+              echo "Review the draft release before resuming $tag." >&2
+              exit 1
+            fi
+            if jq -e '.assets | any(.name == "curseforge-upload.json")' <<<"$release" >/dev/null; then exit 0; fi
+          elif ! grep -qi 'release not found' "$RUNNER_TEMP/release-view-error"; then
+            cat "$RUNNER_TEMP/release-view-error" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify catalog changes
+        id: audit
+        env:
+          PENDING_TAG: ${{ steps.pending.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$PENDING_TAG" ]]; then
+            python3 tools/refresh_catalog.py
+          else
+            python3 tools/refresh_catalog.py --apply
+          fi
+          tag=$(jq -r '.tag // empty' .build/daily-catalog/report.json)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Forever catalog check'
+            jq -r '"Build: \(.build)\n\nVerified new items: \(.verified.added)\n\nItem attribute updates: \(.verified.attributes)\n\nAcquisition source updates: \(.verified.sources)\n\nObserved drop-rate updates: \(.rate_changes)\n\nItems for review: \(.pending | length)"' .build/daily-catalog/report.json
+            if [[ -n "$PENDING_TAG" ]]; then echo "Resuming publication of $PENDING_TAG. Today's newly detected changes remain in the report."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve the verification report
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: catalog-verification-report
+          path: .build/daily-catalog/report.json
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Build and test the exact install package
+        if: steps.audit.outputs.tag != '' || steps.pending.outputs.tag != ''
+        env:
+          RELEASE_TAG: ${{ steps.audit.outputs.tag || steps.pending.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+          python3 -m unittest discover -s tests -p 'test_catalog_refresh.py'
+          python3 tools/release.py build --tag "$RELEASE_TAG"
+          archive=$(jq -r '.archive' .release/release.json)
+          addon=$(jq -r '.addon' .release/release.json)
+          python3 -m zipfile -e ".release/$archive" "$RUNNER_TEMP/addon-install"
+          cd "$RUNNER_TEMP/addon-install/$addon"
+          lua5.1 "$GITHUB_WORKSPACE/tests/smoke.lua"
+
+      - name: Tag and publish verified changes
+        if: (github.event_name == 'schedule' || inputs.publish) && (steps.audit.outputs.tag != '' || steps.pending.outputs.tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          NEW_TAG: ${{ steps.audit.outputs.tag }}
+          PENDING_TAG: ${{ steps.pending.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$NEW_TAG" ]]; then
+            python3 tools/release.py check
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -- ItemCatalog.lua DropRates.lua BiSLedger.toc CHANGELOG.md
+            git commit -m "Publish verified Forever data $NEW_TAG"
+            git tag "$NEW_TAG"
+            gh auth setup-git
+            git push --atomic origin HEAD:refs/heads/main "refs/tags/$NEW_TAG"
+          fi
+          python3 tools/release.py publish --tag "${NEW_TAG:-$PENDING_TAG}"

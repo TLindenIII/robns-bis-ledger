@@ -317,9 +317,9 @@ local function renderRail(rail, segments, earned)
     for i = count + 1, #rail.parts do rail.parts[i]:Hide() end
 end
 
-local function showTooltip(owner, entry, anchor)
+local function showTooltip(owner, entry, anchor, character)
     if not entry or not GameTooltip then return end
-    local info = Ledger.itemInfo(entry)
+    local info = Ledger.itemInfo(entry, character)
     local link = type(info.link) == "number" and ("item:" .. info.link) or info.link
     GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
     if not link or not pcall(GameTooltip.SetHyperlink, GameTooltip, link) then GameTooltip:SetText(info.name) end
@@ -451,7 +451,7 @@ local function renderSearchResults()
             setItemName(row.itemName, info)
             local details = candidate.itemLevel > 0 and ("Item level " .. candidate.itemLevel) or "Gear"
             if candidate.requiredLevel > 0 then details = details .. "  |  Req " .. candidate.requiredLevel end
-            if candidate.source then details = details .. "  |  " .. candidate.source
+            if info.source then details = details .. "  |  " .. info.source
             elseif candidate.obtainable == false then details = details .. "  |  Availability unconfirmed" end
             row.details:SetText(details)
             local ranked = Ledger.searchCandidateRank(selectedSlot, candidate)
@@ -871,6 +871,26 @@ local function makeBossItem(parent)
     row.imageButton = imageButton
     row.name = text(row, 12, colors.white); place(row.name, row, 42, -4, width - 49, 16)
     row.details = text(row, 10, colors.muted); place(row.details, row, 42, -20, width - 49, 15)
+    local rate = CreateFrame("Button", nil, row)
+    rate:SetSize(65, 15); rate:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -6, 2); rate:Hide()
+    rate.label = text(rate, 11, colors.muted, "RIGHT"); rate.label:SetAllPoints(rate)
+    rate:SetScript("OnEnter", function(self)
+        enterHover(row)
+        local observation = row.item.dropObservation
+        if not GameTooltip or not observation then return end
+        local percentage, low, high, reliability = Ledger.dropRateSummary(observation)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(observation.token and "Observed tier-token drop rate" or "Observed Forever drop rate")
+        GameTooltip:AddLine(string.format("%.1f%% (%d of %d observed loots)", percentage, observation.drops, observation.samples), 1, .82, .35, true)
+        GameTooltip:AddLine(string.format("95%% confidence interval: %.1f%%–%.1f%%", low, high), 1, 1, 1, true)
+        GameTooltip:AddLine(reliability .. " sample reliability", 1, 1, 1)
+        GameTooltip:AddLine(observation.npc .. " · " .. observation.source, .76, .69, .58, true)
+        GameTooltip:Show()
+    end)
+    rate:SetScript("OnLeave", function() leaveHover(row); if GameTooltip then GameTooltip:Hide() end end)
+    rate:SetScript("OnClick", function() linkItem(row.item.entry) end)
+    rate:EnableMouseWheel(true); rate:SetScript("OnMouseWheel", scrollBossList)
+    row.rateBadge = rate
     row.specIcons = {}
     for index = 1, 3 do
         local badge = CreateFrame("Button", nil, row)
@@ -896,7 +916,7 @@ local function makeBossItem(parent)
     end
     imageButton:SetScript("OnEnter", function(self)
         enterHover(row)
-        showTooltip(self, row.item.entry, "ANCHOR_LEFT")
+        showTooltip(self, row.item.entry, "ANCHOR_LEFT", ui.rewardCharacter)
         if GameTooltip then
             if ui.bossStandalone then
                 for _, gearSet in ipairs(row.item.sets) do
@@ -917,6 +937,15 @@ local function makeBossItem(parent)
 end
 
 local function renderBossSpecs(row, item)
+    local observation = item.dropObservation
+    row.rateBadge:SetShown(observation ~= nil)
+    if observation then
+        local percentage, _, _, reliability = Ledger.dropRateSummary(observation)
+        local caption = observation.samples < 10 and string.format("%d/%d", observation.drops, observation.samples)
+            or percentage < .05 and "<0.1%" or string.format("~%.1f%%", percentage)
+        row.rateBadge.label:SetText(caption)
+        tintText(row.rateBadge.label, reliability == "Higher" and colors.green or reliability == "Moderate" and colors.white or colors.gold)
+    end
     local count = 0
     if ui.bossAllSets then
         for index = 1, #row.specIcons do
@@ -933,12 +962,12 @@ local function renderBossSpecs(row, item)
         badge:SetShown(index <= count)
         if index <= count then
             badge:ClearAllPoints()
-            badge:SetPoint("RIGHT", row, "RIGHT", -6 - (count - index) * 21, 0)
+            badge:SetPoint(observation and "TOPRIGHT" or "RIGHT", row, observation and "TOPRIGHT" or "RIGHT", -6 - (count - index) * 21, observation and -2 or 0)
         else badge.spec, badge.specIndex = nil, nil end
     end
     local fullWidth = row:GetWidth() - 49
     local width = fullWidth - (count > 0 and count * 21 + 4 or 0)
-    row.name:SetWidth(width); row.details:SetWidth(width)
+    row.name:SetWidth(width); row.details:SetWidth(observation and fullWidth - row.rateBadge:GetWidth() - 4 or width)
 end
 
 local function bossPortrait(heading, boss)
@@ -1032,7 +1061,7 @@ local function renderLootGroups(groups, renderHeading, resetScroll)
             local row = ui.bossRows[rows]
             if not row then row = makeBossItem(ui.bossContent); ui.bossRows[rows] = row end
             row:ClearAllPoints(); row:SetPoint("TOPLEFT", BOSS_ITEM_INDENT, -y); row.item = item
-            local info = Ledger.itemInfo(item.entry)
+            local info = Ledger.itemInfo(item.entry, ui.rewardCharacter)
             row.picture:SetTexture(info.icon); setItemName(row.name, info)
             row.details:SetText(table.concat(item.slots, " / ") .. (item.token and "  -  Tier token" or item.quest and "  -  Quest start" or ""))
             renderBossSpecs(row, item)
@@ -1226,6 +1255,7 @@ local function refreshBossPanel(character, list)
         selections = selected and { { list = selected } } or Ledger.sortedLists(character)
     end
     Ledger.refreshPvPProgress()
+    ui.rewardCharacter = character
     ui.bossData = Ledger.bossTargetsForLists(character, selections, ui.bossInstance)
     ui.pvpData = Ledger.pvpTargetsForLists(character, selections, ui.bossInstance)
     ui.bossData.pvp, ui.bossData.honor = {}, {}

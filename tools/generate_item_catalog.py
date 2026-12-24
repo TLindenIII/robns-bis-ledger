@@ -1,6 +1,7 @@
 """Build BiS Ledger's name index from public Forever client-table exports."""
 
 import argparse
+import base64
 from collections import defaultdict
 from html import unescape
 from html.parser import HTMLParser
@@ -36,11 +37,24 @@ INVENTORY_TYPES = dict(zip(
 # https://wowforeverraid.com/news/wow-forever-raid-loot
 # https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair
 QUEST_CHAIN_FALLBACKS = {
-    226785: "Tier 0.5 quest: Anthion's Parting Words — Deliana or Mokvar",
+    226785: "Tier 0.5 quest: Anthion's Parting Words",
     266153: "Legendary questline — starts with Twisted Bough from Nythus, Hyjal Summit",
 }
 
 SOURCE_NAMES = {"drop": "Drop", "vendor": "Vendor", "quest": "Quest", "crafted": "Crafted", "object": "Chest", "container": "Container"}
+CORRECTIONS_FILE = Path(__file__).with_name("source_overrides.json")
+VENDOR_FACTIONS_FILE = Path(__file__).with_name("vendor_factions.json")
+FACTIONS = ("Alliance", "Horde")
+CAPITAL_FACTIONS = {
+    "Ironforge": "Alliance", "Stormwind City": "Alliance", "Stormwind": "Alliance", "Darnassus": "Alliance",
+    "Orgrimmar": "Horde", "Undercity": "Horde", "Thunder Bluff": "Horde",
+}
+LOOT_NAME_ALIASES = {
+    ("Hyjal Summit", "Kathris"): "Kathris the Haunted",
+    ("Hyjal Summit", "Bandalar"): "Bandalar, Summit Guardian",
+    ("Hyjal Summit", "Nythus"): "Nythus the Dreambound",
+    ("Hyjal Summit", "Valdrus Blackthorne"): "The Wild King",
+}
 
 
 def clean_html(value: str) -> str:
@@ -56,7 +70,81 @@ def source_list(sources: list[str]) -> str:
 
 
 def with_zone(name: str, zone: str) -> str:
+    name = LOOT_NAME_ALIASES.get((zone, name), name)
     return f"{name} — {zone}" if name and zone else name or zone
+
+
+def read_npc_factions(toc: Path | None) -> dict[int, str]:
+    """Read the documented friendlyToFaction field of a Forever QuestieDB baked TOC."""
+    if not toc:
+        return {int(npc): side for npc, side in json.loads(VENDOR_FACTIONS_FILE.read_text(encoding="utf-8"))["factions"].items()}
+    import cbor2  # Optional build-time dependency, never loaded by the addon.
+
+    result = {}
+    values = {b"A": "Alliance", b"H": "Horde", b"AH": "Both", "A": "Alliance", "H": "Horde", "AH": "Both"}
+    with toc.open(encoding="utf-8-sig") as file:
+        for line in file:
+            match = re.fullmatch(r"## X-Npc-(\d+)-S:\s*(\S+)\s*", line)
+            if not match or match[2].startswith("~"):
+                continue
+            row = cbor2.loads(base64.b64decode(match[2]))
+            faction = row.get(13) if isinstance(row, dict) else row[12] if len(row) >= 13 else None
+            if faction in values:
+                result[int(match[1])] = values[faction]
+    if not result:
+        raise ValueError(f"No NPC faction rows found in {toc}")
+    return result
+
+
+def vendor_source_variants(item: dict, source_text: str, npcs: dict, sources: dict,
+                           factions: dict, supplemental: list[dict]) -> tuple[str, dict[str, str]]:
+    """Collect all observed vendors before selecting presentable sources for each faction."""
+    parts = re.sub(r" \(\+\d+ more\)$", "", source_text).split(" / ") if source_text else []
+    vendor_parts = [part for part in parts if part.startswith("Vendor: ")]
+    if not vendor_parts and not supplemental and source_text and source_text != "Vendor":
+        return source_text, {}
+
+    vendors = {}
+
+    def add(name, zone, npc_id=None, faction=None):
+        if not name:
+            return
+        label = "Vendor: " + with_zone(name, zone)
+        side = faction or factions.get(npc_id) or CAPITAL_FACTIONS.get(zone)
+        if label not in vendors or not vendors[label]:
+            vendors[label] = side
+
+    # Verified stock lists are ordered first; they fill gaps in the bulk exports.
+    for vendor in supplemental:
+        add(vendor["name"], vendor["zone"], vendor["id"], vendor["faction"])
+    for source_id in re.findall(r"vendor:(\d+)", item.get("source_ids") or ""):
+        npc_id = int(source_id)
+        npc = npcs.get(npc_id, {})
+        add(npc.get("name"), npc.get("zone") or "", npc_id)
+    for source in sources.get(int(item["id"]), []):
+        if source["kind"] == "vendor":
+            npc_id = source.get("source_id")
+            npc = npcs.get(npc_id, {})
+            add(npc.get("name") or source.get("name"), npc.get("zone") or source.get("zone") or "", npc_id)
+    for part in vendor_parts:
+        name, _, zone = part.removeprefix("Vendor: ").partition(" — ")
+        add(name, zone)
+    if not vendors:
+        return source_text, {}
+
+    other = [part for part in parts if part not in vendor_parts and part != "Vendor"]
+    # The ordinary source remains available when a character's faction is unknown.
+    combined = source_list(other + list(vendors))
+    if not any(faction in FACTIONS for faction in vendors.values()):
+        return (source_text if source_text and source_text != "Vendor" else combined), {}
+    variants = {}
+    for faction in FACTIONS:
+        allowed = [label for label, side in vendors.items() if side == faction]
+        allowed += [label for label, side in vendors.items() if side == "Both"]
+        if not allowed:
+            allowed = [label + " (faction unconfirmed)" for label, side in vendors.items() if side is None]
+        variants[faction] = source_list(other + allowed) or f"No {faction} vendor recorded"
+    return combined, variants
 
 
 class RaidLootPage(HTMLParser):
@@ -121,10 +209,26 @@ def method_raid_loot(path: Path) -> dict:
     return loot
 
 
-def tier_sources(path: Path, loot: dict) -> dict:
+def tier_rows(path: Path) -> list:
     document = path.read_text(encoding="utf-8")
     rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", document, flags=re.S)
-    cells = [re.findall(r"<td\b[^>]*>(.*?)</td>", row, flags=re.S) for row in rows]
+    return [re.findall(r"<td\b[^>]*>(.*?)</td>", row, flags=re.S) for row in rows]
+
+
+def tier_token_ids(path: Path) -> dict[int, int]:
+    result = {}
+    for row in tier_rows(path):
+        if len(row) != 3 or not clean_html(row[1]).lower().startswith("corrupted "):
+            continue
+        equipment = re.search(r"wowhead\.com/forever/item=(\d+)", row[0])
+        token = re.search(r"wowhead\.com/forever/item=(\d+)", row[1])
+        if equipment and token:
+            result[int(equipment[1])] = int(token[1])
+    return result
+
+
+def tier_sources(path: Path, loot: dict) -> dict:
+    cells = tier_rows(path)
     quests = {clean_html(c[0]).lower(): clean_html(c[1]) for c in cells if len(c) == 3 and clean_html(c[0]).lower() in ("head", "helm", "shoulders", "chest", "gloves", "legs", "boots")}
     token_slots = {"helm": "head", "pauldrons": "shoulders", "chestguard": "chest", "gloves": "gloves", "leggings": "legs", "boots": "boots"}
     result = {}
@@ -211,9 +315,16 @@ def item_source(item: dict, loot: dict, npcs: dict, sources: dict, quests: dict)
 
 def generate(source: Path, destination: Path, current: Path | None = None, current_build: str | None = None,
              npc_file: Path | None = None, source_file: Path | None = None, quest_file: Path | None = None,
-             loot_pages: list[Path] = (), method_raid: Path | None = None, tier_file: Path | None = None) -> int:
+             loot_pages: list[Path] = (), method_raid: Path | None = None, tier_file: Path | None = None,
+             questie_toc: Path | None = None) -> int:
     document = json.loads(source.read_text(encoding="utf-8"))
     npcs = {int(npc["id"]): npc for npc in json.loads(npc_file.read_text(encoding="utf-8"))["data"]} if npc_file else {}
+    factions = read_npc_factions(questie_toc)
+    corrections = json.loads(CORRECTIONS_FILE.read_text(encoding="utf-8"))
+    vendor_supplements = defaultdict(list)
+    for inventory in corrections["vendor_inventories"]:
+        for item_id in inventory["items"]:
+            vendor_supplements[item_id].extend(inventory["vendors"])
     sources, quests, loot = defaultdict(list), defaultdict(list), defaultdict(list)
     if source_file:
         for row in json.loads(source_file.read_text(encoding="utf-8")):
@@ -233,7 +344,7 @@ def generate(source: Path, destination: Path, current: Path | None = None, curre
         for item_id, entries in method_raid_loot(method_raid).items():
             loot[item_id].extend(("Trash mobs" if boss == "Raid Trash" else "Shared boss loot" if boss == "Shared" else boss, zone) for boss, zone in entries)
     tiers = tier_sources(tier_file, loot) if tier_file else {}
-    records = {}
+    records, raw_items = {}, {}
     for item in document["data"]:
         equip_type = EQUIP_TYPES.get(item.get("slot"))
         name = item.get("name")
@@ -242,6 +353,7 @@ def generate(source: Path, destination: Path, current: Path | None = None, curre
         item_id = int(item["id"])
         if item_id <= 0 or item_id in records:
             raise ValueError(f"Invalid or duplicate item ID {item_id}")
+        raw_items[item_id] = item
         records[item_id] = (
             name, equip_type, QUALITY.get(item.get("quality"), 1), int(item.get("ilvl") or 0),
             int(item.get("reqlevel") or 0), int(item.get("icon") or 0), bool(item.get("obtainable")), item_source(item, loot, npcs, sources, quests),
@@ -257,6 +369,7 @@ def generate(source: Path, destination: Path, current: Path | None = None, curre
             item_id = int(item["id"])
             if item_id <= 0:
                 raise ValueError(f"Invalid item ID {item_id}")
+            raw_items.setdefault(item_id, item)
             previous = records.get(item_id)
             records[item_id] = (
                 item["name"], equip_type, int(item.get("quality", 1)), int(item.get("item_level") or 0),
@@ -270,6 +383,16 @@ def generate(source: Path, destination: Path, current: Path | None = None, curre
     for item_id, source_text in (QUEST_CHAIN_FALLBACKS | tiers).items():
         if item_id in records:
             records[item_id] = (*records[item_id][:7], source_text)
+    for item_id, correction in corrections["sources"].items():
+        if int(item_id) in records:
+            records[int(item_id)] = (*records[int(item_id)][:7], correction["source"])
+
+    faction_sources = {}
+    for item_id, record in records.items():
+        default, variants = vendor_source_variants(raw_items[item_id], record[7], npcs, sources, factions, vendor_supplements.get(item_id, []))
+        records[item_id] = (*record[:7], default)
+        if variants:
+            faction_sources[item_id] = variants
 
     with destination.open("w", encoding="utf-8", newline="\n") as output:
         output.write("-- Generated from https://everlookdb.com/downloads/items.json\n")
@@ -283,16 +406,51 @@ def generate(source: Path, destination: Path, current: Path | None = None, curre
             output.write("-- Raid and dungeon boss loot: https://wowforeverraid.com/raid-loot and /dungeon-loot.\n")
         if method_raid or tier_file:
             output.write("-- Supplemental raid and tier token sources: https://www.method.gg/wow-forever/\n")
+        output.write("-- NPC faction facts: QuestieDB Forever (GPL-3.0), baked TOC friendlyToFaction field.\n")
+        output.write("-- Verified source and vendor-stock corrections: tools/source_overrides.json.\n")
         output.write("-- Game item data and icon IDs belong to Blizzard Entertainment.\n")
-        output.write("-- Fields: name, inventory type, quality, item level, required level, icon file ID, obtainable, source.\n")
+        output.write("-- Fields: name, inventory type, quality, item level, required level, icon file ID, obtainable, source, optional faction sources.\n")
         output.write("local _, Ledger = ...\n")
         output.write(f"Ledger.catalogBuild = {lua_string(current_build or document['build'])}\n")
         output.write("Ledger.catalog = {\n")
         for item_id, (name, equip_type, quality, level, required, icon, obtainable, source_text) in sorted(records.items()):
             source_value = lua_string(source_text) if source_text else "nil"
-            output.write(f"    [{item_id}] = {{ {lua_string(name)}, {lua_string(equip_type)}, {quality}, {level}, {required}, {icon}, {str(obtainable).lower()}, {source_value} }},\n")
+            variants = faction_sources.get(item_id)
+            faction_value = ", { " + ", ".join(f"{side} = {lua_string(variants[side])}" for side in FACTIONS) + " }" if variants else ""
+            output.write(f"    [{item_id}] = {{ {lua_string(name)}, {lua_string(equip_type)}, {quality}, {level}, {required}, {icon}, {str(obtainable).lower()}, {source_value}{faction_value} }},\n")
         output.write("}\n")
     return len(records)
+
+
+def catalog_snapshot(path: Path) -> dict:
+    """Read the generated record format for a refresh audit, including optional faction labels."""
+    quoted = r'"(?:[^"\\]|\\.)*"'
+    pattern = re.compile(rf"^\s*\[(?P<id>\d+)\] = \{{ (?P<attributes>(?P<name>{quoted}), {quoted}, \d+, \d+, \d+, \d+, (?:true|false)), (?P<source>nil|{quoted})(?:, (?P<variants>\{{.*\}}))? \}},$")
+    result = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if match := pattern.match(line):
+            result[int(match["id"])] = {"name": json.loads(match["name"]), "attributes": match["attributes"],
+                                        "source": None if match["source"] == "nil" else json.loads(match["source"]),
+                                        "variants": match["variants"], "line": line}
+    if not result:
+        raise ValueError(f"No generated equipment records found in {path}")
+    return result
+
+
+def audit_refresh(previous: dict, refreshed: dict) -> None:
+    added = sorted(refreshed.keys() - previous.keys())
+    removed = sorted(previous.keys() - refreshed.keys())
+    shared = previous.keys() & refreshed.keys()
+    source_changes = [item_id for item_id in shared if previous[item_id]["source"] != refreshed[item_id]["source"]]
+    newly_sourced = [item_id for item_id in source_changes if not previous[item_id]["source"]]
+    lost_sources = [item_id for item_id in source_changes if not refreshed[item_id]["source"]]
+    print(f"Audit: {len(added)} new items, {len(removed)} removed, {sum(previous[i]['line'] != refreshed[i]['line'] for i in shared)} changed records.")
+    print(f"Sources: {sum(bool(row['source']) for row in refreshed.values())} recorded, {len(newly_sourced)} filled, {len(source_changes)} changed, {len(lost_sources)} lost.")
+    print(f"Faction-aware sources: {sum(bool(row['variants']) for row in refreshed.values())} items.")
+    for label, ids, rows in (("New", added, refreshed), ("Removed", removed, previous), ("Lost source", sorted(lost_sources), previous)):
+        for item_id in ids:
+            row = rows[item_id]
+            print(f"  {label}: {item_id} {row['name']} — {row['source'] or 'source unconfirmed'}")
 
 
 if __name__ == "__main__":
@@ -307,7 +465,12 @@ if __name__ == "__main__":
     parser.add_argument("--loot-page", type=Path, action="append", default=[], help="Saved public wowforeverraid.com raid-loot or dungeon-loot HTML")
     parser.add_argument("--method-raid", type=Path, help="Method public Phase 1 raid loot page HTML")
     parser.add_argument("--tier-sets", type=Path, help="Method public Tier 1 set sources page HTML")
+    parser.add_argument("--questie-toc", type=Path, help="Optional QuestieDB_Forever.toc for offline NPC faction data (requires cbor2)")
+    parser.add_argument("--compare", type=Path, help="Previous generated ItemCatalog.lua to audit against the refreshed catalog")
     args = parser.parse_args()
     if bool(args.current) != bool(args.current_build):
         parser.error("--current and --current-build must be supplied together")
-    print(f"Generated {generate(args.source, args.destination, args.current, args.current_build, args.npcs, args.sources, args.quests, args.loot_page, args.method_raid, args.tier_sets):,} equipment records")
+    previous = catalog_snapshot(args.compare) if args.compare else None
+    print(f"Generated {generate(args.source, args.destination, args.current, args.current_build, args.npcs, args.sources, args.quests, args.loot_page, args.method_raid, args.tier_sets, args.questie_toc):,} equipment records")
+    if previous is not None:
+        audit_refresh(previous, catalog_snapshot(args.destination))

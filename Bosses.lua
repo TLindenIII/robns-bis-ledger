@@ -121,7 +121,7 @@ local function sourceParts(source)
         local kind = name and name:match("^(%a+): ")
         if zone and (not kind or kind == "Drop" or kind == "Chest") then
             name = kind and name:sub(#kind + 3) or name
-            result[#result + 1] = { zone = zone, name = encounterName(zone, name), kind = kind,
+            result[#result + 1] = { zone = zone, name = encounterName(zone, name), rawName = name, kind = kind,
                 token = token }
         elseif part:find("boss unconfirmed", 1, true) then
             zone = zoneName(part:gsub("^Drop: ", ""))
@@ -133,6 +133,31 @@ local function sourceParts(source)
         end
     end
     return result
+end
+
+local function dropObservation(source, entry)
+    if source.quest or source.kind == "unknown" then return end
+    local encounters = Ledger.encounters[source.zone] or {}
+    local metadata = encounters[source.rawName] or encounters[source.name]
+    local npc = metadata and metadata[2]
+    local tokenID = source.token and Ledger.tierTokenItems and Ledger.tierTokenItems[entry.id]
+    if source.token and not tokenID then return end
+    local itemID = tokenID or entry.id
+    local measured = npc and Ledger.dropRates and Ledger.dropRates[npc .. ":" .. itemID]
+    if measured then
+        return { drops = measured[1], samples = measured[2], source = measured[3], npc = source.rawName or source.name, token = tokenID }
+    end
+end
+
+function Ledger.dropRateSummary(observation)
+    local n, drops = observation.samples, observation.drops
+    local p = drops / n
+    local z = 1.96
+    local denominator = 1 + z * z / n
+    local center = (p + z * z / (2 * n)) / denominator
+    local margin = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denominator
+    return p * 100, math.max(0, center - margin) * 100, math.min(1, center + margin) * 100,
+        n < 30 and "Low" or n < 100 and "Moderate" or "Higher"
 end
 
 local knownBosses
@@ -222,7 +247,7 @@ local function collectBossTargets(character, selections, instance)
             for row, entry in ipairs(state.entries) do
                 if not entry.skip and state.ownership[row].count == 0 then
                     local itemKey = Ledger.itemKey(entry)
-                    for _, source in ipairs(sourceParts(Ledger.itemInfo(entry).source)) do
+                    for _, source in ipairs(sourceParts(Ledger.itemInfo(entry, character).source)) do
                         local wing = not instance and 1 or instance.zones[source.zone]
                         if wing then
                             local instanceName = instance and instance.name or source.zone
@@ -245,6 +270,8 @@ local function collectBossTargets(character, selections, instance)
                             local existing = boss.byItem[itemKey]
                             local item = Ledger.addLootTarget(boss, entry, slot, list, spec, specIndex)
                             if not existing then item.token, item.quest = source.token, source.quest end
+                            local observed = dropObservation(source, entry)
+                            if observed and (not item.dropObservation or observed.samples > item.dropObservation.samples) then item.dropObservation = observed end
                             if not zone.items[itemKey] then zone.items[itemKey] = true; zone.count = zone.count + 1 end
                         end
                     end

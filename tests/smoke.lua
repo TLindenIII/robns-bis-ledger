@@ -172,7 +172,7 @@ LibStub = { GetLibrary = function(_, name)
     if name == "LibDataBroker-1.1" then return { NewDataObject = function(_, key, object) return object end } end
     if name == "LibDBIcon-1.0" then return { Register = function(_, key, object) brokerIcon = { key, object.icon }; brokerLauncher = object end } end
 end }
-for _, file in ipairs({ "Core.lua", "ItemCatalog.lua", "Inventory.lua", "CurrencyData.lua", "Currencies.lua", "EncounterData.lua", "PvPData.lua", "Bosses.lua", "PvP.lua", "IconCandidates.lua", "Search.lua", "UI.lua", "Icons.lua", "Launcher.lua" }) do
+for _, file in ipairs({ "Core.lua", "ItemCatalog.lua", "Inventory.lua", "CurrencyData.lua", "Currencies.lua", "EncounterData.lua", "DropRates.lua", "PvPData.lua", "Bosses.lua", "PvP.lua", "IconCandidates.lua", "Search.lua", "UI.lua", "Icons.lua", "Launcher.lua" }) do
     assert(loadfile(file))("BiSLedger", Ledger)
 end
 local events, launcherEvents, outlineEvents
@@ -205,7 +205,24 @@ assert(Ledger.itemInfo({ id = 278505, source = "Hyjal Summit" }).source == "Kath
 assert(Ledger.itemInfo({ id = 278947 }).source == "Elder Tangleclaw — The Barrow Deeps")
 assert(Ledger.itemInfo({ id = 280976 }).source:find("Kathris the Haunted — Hyjal Summit", 1, true))
 assert(Ledger.itemInfo({ id = 278448 }).source == "Nythus the Dreambound — Hyjal Summit")
-assert(Ledger.catalogBuild == "1.60.1.71542" and Ledger.catalog[287648], "current-build equipment missing")
+assert(Ledger.itemInfo({ id = 278945 }).source == "Del'lynar Songwood — The Barrow Deeps")
+assert(Ledger.catalogBuild:match("^1%.60%.%d+%.%d+$") and Ledger.catalog[287648] and Ledger.catalog[278948] and Ledger.catalog[286014], "current-build equipment missing")
+do
+    local character = Ledger.character()
+    local savedFaction = character.faction
+    local entry = { id = 226790, source = "Vendor: Mokvar — Orgrimmar" }
+    character.faction = "Alliance"
+    assert(Ledger.itemInfo(entry).source == "Vendor: Deliana — Ironforge", "catalog faction must supersede a saved Horde source")
+    local alliance = Ledger.searchItems("shoulders", "Feralheart Epaulets", character)[1]
+    assert(alliance.id == 226790 and alliance.source == "Vendor: Deliana — Ironforge")
+    character.faction = "Horde"
+    assert(Ledger.itemInfo(entry).source == "Vendor: Mokvar — Orgrimmar")
+    local horde = Ledger.searchItems("shoulders", "Feralheart Epaulets", character)[1]
+    assert(horde.source == "Vendor: Mokvar — Orgrimmar" and alliance.source == "Vendor: Deliana — Ironforge", "search must not cache the wrong character's vendor")
+    assert(Ledger.itemInfo({ id = 226799 }, { faction = "Alliance" }).source == "Vendor: Deliana — Ironforge")
+    assert(Ledger.itemInfo({ id = 1201 }, { faction = "Horde" }).source == "No Horde vendor recorded")
+    character.faction = savedFaction
+end
 assert(Ledger.isDirectItemInput("https://www.wowhead.com/forever/item=12587"))
 
 local bossSample = { slots = {
@@ -220,11 +237,25 @@ assert(#targets.dungeon == 2 and #targets.raid == 2)
 assert(targets.dungeon[1].name == "Maraudon" and targets.dungeon[1].count == 1)
 assert(#targets.dungeon[1].bosses[1].items[1].slots == 2, "same missing item in two slots must be listed together")
 assert(targets.dungeon[2].bosses[1].name == "Warchief Rend Blackhand")
+do
+    local measurement = targets.dungeon[2].bosses[1].items[1].dropObservation
+    assert(measurement and measurement.samples >= measurement.drops and measurement.npc == "Warchief Rend Blackhand")
+    local p, low, high, reliability = Ledger.dropRateSummary({ drops = 2, samples = 14 })
+    assert(math.abs(p - 14.2857) < .001 and low > 0 and low < p and high > p and high < 50 and reliability == "Low")
+    local _, _, _, moderate = Ledger.dropRateSummary({ drops = 8, samples = 36 })
+    local _, _, _, higher = Ledger.dropRateSummary({ drops = 30, samples = 120 })
+    assert(moderate == "Moderate" and higher == "Higher")
+end
 assert(targets.raid[1].name == "Hyjal Summit" and #targets.raid[1].bosses == 1 and targets.raid[1].bosses[1].name == "Nythus the Dreambound")
 assert(targets.raid[2].name == "The Barrow Deeps" and targets.raid[2].bosses[1].name == "Elder Tangleclaw")
 assert(targets.raid[2].bosses[2].items[1].token, "tier-token gear must appear under its boss")
 assert(targets.raid[1].bosses[1].items[1].quest, "legendary quest-start source must be shown")
 assert(targets.raid[2].bosses[1].npc == 259904 and targets.raid[2].bosses[2].npc == 259906)
+do
+    local uncertain = Ledger.bossTargets(bossCharacter, { slots = { ring1 = { { id = 278945, rank = 1 } } } })
+    assert(#uncertain.raid == 1 and uncertain.raid[1].name == "The Barrow Deeps")
+    assert(uncertain.raid[1].bosses[1].name == "Del'lynar Songwood" and uncertain.raid[1].bosses[1].items[1].entry.id == 278945)
+end
 local portraitDisplay
 Ledger.db.bossPortraits = { [259904] = 137726 }
 Ledger.requestBossPortrait(targets.raid[2].bosses[1], {}, function(_, display) portraitDisplay = display end)
@@ -778,6 +809,25 @@ Ledger.refreshUI(); assert(bossItem.hovered and bossItem.backdropBorderColor[1] 
 bossItem.imageButton:OnEnter(); assert(GameTooltip.shown and GameTooltip.anchor == "ANCHOR_LEFT")
 bossItem.imageButton:OnMouseWheel(-1); assert(not GameTooltip.shown)
 assert(bossItem.point[2] == 14 and bossItem.width < BiSLedgerBossFrame.width - 26)
+do
+    local saved = bossItem.item.dropObservation
+    local key = "259904:278947"
+    local original = Ledger.dropRates[key]
+    Ledger.dropRates[key] = { 2, 14, "Test Forever observation" }
+    Ledger.refreshUI()
+    assert(bossItem.item.entry.id == 278947 and bossItem.rateBadge:IsShown() and bossItem.rateBadge.label.text == "~14.3%")
+    GameTooltip.SetText = function(self, title) self.title, self.lines = title, {} end
+    GameTooltip.AddLine = function(self, line) self.lines[#self.lines + 1] = line end
+    bossItem.rateBadge:OnEnter()
+    assert(GameTooltip.title == "Observed Forever drop rate" and GameTooltip.lines[1]:find("2 of 14", 1, true))
+    assert(GameTooltip.lines[3] == "Low sample reliability" and GameTooltip.lines[4]:find("Test Forever observation", 1, true))
+    bossItem.rateBadge:OnLeave(); assert(not GameTooltip.shown)
+    Ledger.dropRates[key] = { 1, 1, "Test Forever observation" }; Ledger.refreshUI()
+    assert(bossItem.rateBadge.label.text == "1/1", "tiny samples must show counts rather than a misleading percentage")
+    Ledger.dropRates[key] = nil; Ledger.refreshUI(); assert(not bossItem.rateBadge:IsShown())
+    Ledger.dropRates[key] = original; Ledger.refreshUI()
+    assert((bossItem.item.dropObservation ~= nil) == (saved ~= nil))
+end
 GameTooltip = nil
 local previousSet = Ledger.character().activeList
 local scope
@@ -1034,6 +1084,7 @@ for _, object in ipairs(widgets) do
     end
 end
 assert(sharedPvP and rankWeapon and rankBadge and noRank and #sharedPvP.item.sets == 3)
+assert(not sharedPvP.rateBadge:IsShown(), "a reused reward row must not show a boss observation in PvP")
 assert(rankBadge.picture.atlas == "UI-Character-Info-Honor-Icon-14" and rankBadge.count.text == "2")
 assert(rankBadge.picture.mask == rankBadge.portraitMask and rankBadge.picture:GetWidth() < rankBadge.portraitMask:GetWidth())
 assert(rankWeapon.details.text == "Main Hand BiS" and sharedPvP.item.sets[1].slots[1] == "Off Hand #2" and sharedPvP.item.sets[2].slots[1] == "Off Hand BiS")

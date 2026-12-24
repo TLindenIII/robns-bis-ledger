@@ -154,10 +154,15 @@ def gh(*arguments, **kwargs):
     return subprocess.run(["gh", *arguments], cwd=ROOT, check=True, text=True, **kwargs)
 
 
-def publish(metadata, archive):
+def publish(metadata, archive, explicit_tag=None):
     tag = metadata["tag"]
     if os.environ.get("GITHUB_REF") != f"refs/tags/{tag}":
-        raise ValueError("Publication requires the matching version tag.")
+        if explicit_tag != tag:
+            raise ValueError("Publication requires the matching version tag.")
+        tagged_commit = subprocess.check_output(["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], cwd=ROOT)
+        current_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT)
+        if tagged_commit != current_commit:
+            raise ValueError("The release tag does not identify the packaged commit.")
 
     versions = curseforge_versions(metadata)
     existing = subprocess.run(["gh", "release", "view", tag, "--json", "assets,isDraft"], cwd=ROOT,
@@ -210,7 +215,7 @@ def publish(metadata, archive):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("build", "check", "publish"))
-    parser.add_argument("--tag", help="Require the TOC version to match this vX.Y.Z tag.")
+    parser.add_argument("--tag", help="Require the matching vX.Y.Z tag when building or publishing from a branch workflow.")
     args = parser.parse_args()
     if args.mode == "build":
         build(args.tag)
@@ -219,7 +224,7 @@ def main():
     if args.mode == "check":
         curseforge_versions(metadata)
     else:
-        publish(metadata, archive)
+        publish(metadata, archive, args.tag)
 
 
 if __name__ == "__main__":
