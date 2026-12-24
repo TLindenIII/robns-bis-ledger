@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.2 — Verified Forever data refresh
+
+- Reviewed Forever client build 1.60.1.71619. Accepted 0 new items, 0 item attribute updates and 0 source updates.
+- Updated 42 observed drop-rate records from measured Forever loot windows.
+
 ## 2.11.1 — Boss Loot browsing and drop rates
 
 - Use the ledger's skull button inside battlegrounds to browse dungeon and raid gear for the selected gear set.
