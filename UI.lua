@@ -20,7 +20,7 @@ local unpack = unpack or table.unpack
 local colors = {
     base = { .105, .085, .070, 1 }, panel = { .145, .118, .096, 1 }, raised = { .205, .166, .127, 1 },
     edge = { .42, .33, .23, 1 }, gold = { .94, .79, .54, 1 }, muted = { .76, .69, .58, 1 },
-    white = { .95, .90, .81, 1 }, green = { .52, .80, .61, 1 }, open = { .36, .29, .21, 1 },
+    white = { .95, .90, .81, 1 }, gray = { .64, .64, .64, 1 }, green = { .52, .80, .61, 1 }, open = { .36, .29, .21, 1 },
     skip = { .46, .44, .42, 1 }, inactive = { .21, .18, .15, 1 }, selected = { .31, .25, .16, 1 },
     owned = { .16, .29, .21, 1 }, red = { .94, .58, .49, 1 }, link = { .64, .83, .69, 1 },
     header = { .16, .095, .06, 1 }, headerText = { 1, .88, .68, 1 }, headerMuted = { .92, .82, .65, 1 },
@@ -225,11 +225,6 @@ local function dropdownArrow(control)
         arrows[i] = arrow
     end
     return arrows
-end
-
-local function enable(control, active)
-    control:SetEnabled(active)
-    control:SetAlpha(active and 1 or 0.38)
 end
 
 local function icon(parent, size)
@@ -941,10 +936,9 @@ local function renderBossSpecs(row, item)
     row.rateBadge:SetShown(observation ~= nil)
     if observation then
         local percentage, _, _, reliability = Ledger.dropRateSummary(observation)
-        local caption = observation.samples < 10 and string.format("%d/%d", observation.drops, observation.samples)
-            or percentage < .05 and "<0.1%" or string.format("~%.1f%%", percentage)
+        local caption = percentage < .05 and "<0.1%" or string.format("~%.1f%%", percentage)
         row.rateBadge.label:SetText(caption)
-        tintText(row.rateBadge.label, reliability == "Higher" and colors.green or reliability == "Moderate" and colors.white or colors.gold)
+        tintText(row.rateBadge.label, reliability == "Low" and colors.gray or reliability == "Higher" and colors.green or colors.white)
     end
     local count = 0
     if ui.bossAllSets then
@@ -1141,6 +1135,12 @@ local function drawPvPPanel(group, resetScroll)
     end, resetScroll)
 end
 
+local function bossZone(zones, name)
+    for _, zone in ipairs(zones) do
+        if zone.name == name then return zone end
+    end
+end
+
 local function drawBossPanel(resetScroll)
     local active = ui.bossInstance
     local pvpMode = ui.rewardMode == "pvp"
@@ -1154,15 +1154,25 @@ local function drawBossPanel(resetScroll)
     ui.bossSwap.picture:SetTexture(pvpMode and BOSS_ICON or PVP_ICON)
 
     local zones = ui.bossData[kind]
-    local selected = active and zones[1] or nil
+    local selected
     if not active then
-        for _, zone in ipairs(zones) do if zone.name == ui.bossSelected[kind] then selected = zone; break end end
+        selected = bossZone(zones, ui.bossSelected[kind])
         if not selected then selected = zones[1]; resetScroll = true end
         ui.bossSelected[kind] = selected and selected.name or nil
+    elseif ui.bossStandalone and not pvpMode then
+        local name = ui.bossBrowseName or active.name
+        selected = bossZone(ui.bossData.dungeon, name) or bossZone(ui.bossData.raid, name)
+        if not selected then
+            ui.bossBrowseName = nil
+            selected = bossZone(zones, active.name)
+            resetScroll = true
+        end
+    else
+        selected = zones[1]
     end
     ui.selectedRewardGroup = selected
     ui.bossSelector.fullLabel = selected and selected.name or (pvpMode and "No PvP rewards" or "")
-    local showSelector = pvpMode or (not active and selected ~= nil)
+    local showSelector = pvpMode or (selected ~= nil and (not active or ui.bossStandalone))
     local canSelect = showSelector and selected ~= nil
     ui.bossSelector:SetShown(showSelector); ui.bossSelector:SetEnabled(canSelect)
     for _, arrow in ipairs(ui.bossSelector.arrows) do arrow:SetShown(canSelect) end
@@ -1171,9 +1181,10 @@ local function drawBossPanel(resetScroll)
         drawPvPPanel(selected, resetScroll)
     else
         ui.pvpProgress:Hide()
-        setLootTitle(active and active.name or "Boss Loot", BOSS_ICON)
-        ui.bossEmpty:SetShown(not selected)
-        ui.bossEmpty:SetText(active and "No missing loot in this instance" or ui.bossStandalone and "No missing boss loot for these gear sets" or "No missing boss loot in this gear set")
+        local current = active and (not selected or selected.name == active.name)
+        setLootTitle(current and active.name or "Boss Loot", BOSS_ICON)
+        ui.bossEmpty:SetShown(not selected or #selected.bosses == 0)
+        ui.bossEmpty:SetText(current and "No missing loot in this instance" or ui.bossStandalone and "No missing boss loot for these gear sets" or "No missing boss loot in this gear set")
         renderLootGroups(selected and selected.bosses or {}, bossPortrait, resetScroll)
     end
 end
@@ -1193,7 +1204,8 @@ local function bossInstanceOptions()
             local name = zone.name
             options[#options + 1] = { label = name, count = zone.count, selected = zone == ui.selectedRewardGroup,
                 callback = function()
-                    if pvpMode and ui.bossInstance then ui.bossActiveKind = category
+                    if ui.bossInstance then
+                        if pvpMode then ui.bossActiveKind = category else ui.bossBrowseName = name end
                     else
                         if pvpMode then ui.pvpKind = category else ui.bossKind = category end
                         ui.bossSelected[category] = name
@@ -1227,12 +1239,21 @@ local function configureRewardPanel(mode)
     end
 end
 
+local function rewardContext(instance, requestedMode)
+    if not instance then return requestedMode or ui.outsideRewardMode or "boss" end
+    if instance.kind ~= "pvp" then return "boss", instance end
+    -- The ledger's skull opens the full PvE list even inside a battleground.
+    if requestedMode == "boss" and ui.frame:IsShown() then return "boss" end
+    return "pvp", instance
+end
+
 local function refreshBossPanel(character, list)
     local previousInstance = ui.bossInstance and ui.bossInstance.name
-    ui.bossInstance = Ledger.currentBossInstance()
-    local instanceChanged = previousInstance ~= (ui.bossInstance and ui.bossInstance.name)
-    local active = ui.bossInstance
-    local wantedMode = active and (active.kind == "pvp" and "pvp" or "boss") or ui.outsideRewardMode or "boss"
+    local requestedMode = not ui.bossStandalone and ui.rewardMode or nil
+    local wantedMode, active = rewardContext(Ledger.currentBossInstance(), requestedMode)
+    ui.bossInstance = active
+    local instanceChanged = previousInstance ~= (active and active.name)
+    if instanceChanged then ui.bossBrowseName = nil end
     local modeChanged = wantedMode ~= ui.rewardMode
     if modeChanged then closeMenu(); configureRewardPanel(wantedMode) end
     local showScope = ui.bossStandalone
@@ -1256,7 +1277,7 @@ local function refreshBossPanel(character, list)
     end
     Ledger.refreshPvPProgress()
     ui.rewardCharacter = character
-    ui.bossData = Ledger.bossTargetsForLists(character, selections, ui.bossInstance)
+    ui.bossData = Ledger.bossTargetsForLists(character, selections, ui.bossInstance, ui.bossStandalone)
     ui.pvpData = Ledger.pvpTargetsForLists(character, selections, ui.bossInstance)
     ui.bossData.pvp, ui.bossData.honor = {}, {}
     for _, group in ipairs(ui.pvpData.choices) do
@@ -1288,7 +1309,7 @@ local function refreshBossPanel(character, list)
 end
 
 local function showBossInstances(owner)
-    if not ui.selectedRewardGroup or (ui.bossInstance and ui.rewardMode == "boss") then return end
+    if not ui.selectedRewardGroup or not owner:IsShown() then return end
     local options = bossInstanceOptions()
     if #options > 0 then openMenu(owner, options, false, owner:GetWidth()) end
 end
@@ -1834,8 +1855,9 @@ function Ledger.refreshUI()
     if not ui.frame:IsShown() then return end
     renderCurrencyFooter(character)
     local instance = Ledger.currentBossInstance()
-    enable(ui.bossButton, not instance or instance.kind ~= "pvp")
-    enable(ui.pvpButton, not instance or instance.kind == "pvp")
+    local pvpAvailable = not instance or instance.kind == "pvp"
+    ui.pvpButton:SetEnabled(pvpAvailable)
+    ui.pvpButton:SetAlpha(pvpAvailable and 1 or 0.38)
     ui.character.label:SetText(character.name .. (Ledger.selectedGUID == Ledger.playerGUID and "" or " (alt)"))
     setClassIcon(ui.character.classIcon, character.classFile)
     fitText(ui.list.label, list.label, ui.list:GetWidth() - 24)
@@ -1895,7 +1917,6 @@ local function makeUI()
         cog:SetAtlas("common-icon-settings")
     else cog:SetTexture("Interface\\Icons\\INV_Misc_Gear_01") end
     local bossButton = button(header, "", 30, 30, function() Ledger.toggleBossPanel() end)
-    ui.bossButton = bossButton
     bossButton:SetPoint("TOPRIGHT", -83, -15); paint(bossButton, colors.header, colors.edge); bossButton.label:Hide()
     local bossIcon = icon(bossButton, 22); bossIcon:SetPoint("CENTER"); bossIcon:SetTexture(BOSS_ICON); bossIcon:SetTexCoord(0, 1, 0, 1)
     bossButton:SetScript("OnEnter", function(self)
@@ -2156,14 +2177,12 @@ function Ledger.toggleRewardPanel(mode)
     if not ensureUI() then return end
     closeMenu(); cancelSearch(); ui.settings:Hide()
     local boss = ui.bossPanel
-    local active = Ledger.currentBossInstance()
-    if active then mode = active.kind == "pvp" and "pvp" or "boss"
-    else
-        mode = mode or ui.outsideRewardMode or "boss"
-        ui.outsideRewardMode = mode
-    end
+    local instance = Ledger.currentBossInstance()
+    mode = rewardContext(instance, mode)
+    if not instance then ui.outsideRewardMode = mode end
     if boss:IsShown() and ui.rewardMode == mode then boss:Hide(); return end
     ui.bossStandalone = not ui.frame:IsShown()
+    ui.bossBrowseName = nil
     configureRewardPanel(mode)
     boss:Show()
     Ledger.refreshInventory()

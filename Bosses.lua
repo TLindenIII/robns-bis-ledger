@@ -233,11 +233,21 @@ function Ledger.addLootTarget(group, entry, slot, list, spec, specIndex)
     return item
 end
 
-local function collectBossTargets(character, selections, instance)
+local function collectBossTargets(character, selections, instance, browseInstances)
     local result = { dungeon = {}, raid = {} }
     if not character or instance and instance.kind == "pvp" then return result end
     local index = encounterIndex()
     local zones = {}
+    local function getZone(name, kind)
+        local zone = zones[name]
+        if not zone then
+            zone = { name = name, bosses = {}, groups = {}, items = {}, count = 0 }
+            zones[name] = zone
+            table.insert(result[kind], zone)
+        end
+        return zone
+    end
+    if instance and browseInstances then getZone(instance.name, instance.kind) end
     for _, selection in ipairs(selections) do
         local list = selection.list
         local slotProgress = selection.progress or Ledger.progress(character, list)
@@ -248,21 +258,15 @@ local function collectBossTargets(character, selections, instance)
                 if not entry.skip and state.ownership[row].count == 0 then
                     local itemKey = Ledger.itemKey(entry)
                     for _, source in ipairs(sourceParts(Ledger.itemInfo(entry, character).source)) do
-                        local wing = not instance and 1 or instance.zones[source.zone]
-                        if wing then
-                            local instanceName = instance and instance.name or source.zone
-                            local zone = zones[instanceName]
-                            if not zone then
-                                zone = { name = instanceName, bosses = {}, groups = {}, items = {}, count = 0 }
-                                zones[instanceName] = zone
-                                table.insert(result[instance and instance.kind or instances[source.zone]], zone)
-                            end
+                        local wing = instance and instance.zones[source.zone]
+                        if wing or not instance or browseInstances then
+                            local zone = wing and getZone(instance.name, instance.kind) or getZone(source.zone, instances[source.zone])
                             local name = sourceGroup(source, index)
                             local boss = zone.groups[name]
                             if not boss then
                                 local encounters = Ledger.encounters and Ledger.encounters[source.zone]
                                 local metadata = encounters and encounters[name]
-                                boss = { name = name, items = {}, byItem = {}, order = (wing - 1) * 1000 + (metadata and metadata[1] or 999),
+                                boss = { name = name, items = {}, byItem = {}, order = ((wing or 1) - 1) * 1000 + (metadata and metadata[1] or 999),
                                     npc = metadata and metadata[2], display = metadata and metadata[3], icon = metadata and metadata[4] }
                                 zone.groups[name] = boss
                                 table.insert(zone.bosses, boss)
@@ -298,8 +302,8 @@ function Ledger.bossTargets(character, list, slotProgress, instance)
     return collectBossTargets(character, selections, instance)
 end
 
-function Ledger.bossTargetsForLists(character, selections, instance)
-    return collectBossTargets(character, selections, instance)
+function Ledger.bossTargetsForLists(character, selections, instance, browseInstances)
+    return collectBossTargets(character, selections, instance, browseInstances)
 end
 
 function Ledger.bossFallbackIcon(boss)

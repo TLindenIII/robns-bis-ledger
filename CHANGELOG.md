@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.11.1 — Boss Loot browsing and drop rates
+
+- Use the ledger's skull button inside battlegrounds to browse dungeon and raid gear for the selected gear set.
+- Standalone Boss Loot opens on your current dungeon or raid. Use the dropdown to browse other instances with missing gear. Inventory refreshes preserve your choice.
+- All measured drop rates display as percentages. Rates based on fewer than 30 observations appear in gray. Hover a rate to see the drop count, sample size, confidence interval and source.
+
 ## 2.11.0 — Observed drop rates and daily catalog checks
 
 - Boss Loot shows observed Forever drop data for 801 item and encounter pairs. Hover a rate to see its sample count, reliability, interval and provenance.
