@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.9 — Verified Forever data refresh
+
+- Reviewed Forever client build 1.60.1.71619. Accepted 0 new items, 0 item attribute updates and 1 source updates.
+- Updated 443 observed drop-rate records from measured Forever loot windows.
+
 ## 2.11.8 — Verified Forever data refresh
 
 - Reviewed Forever client build 1.60.1.71619. Accepted 0 new items, 0 item attribute updates and 0 source updates.
